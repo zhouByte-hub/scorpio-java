@@ -16,8 +16,13 @@
 
     <properties>
         <java.version>21</java.version>
-        <!-- 与 scorpio-ai/scorpio-advanced-rag/rag-ingestion 保持一致的版本 -->
+        <!-- POI：处理 .xlsx/.docx/.pptx 的核心库版本，统一在 properties 管理，方便升级。
+             选 5.3.0 是为了与 scorpio-ai/scorpio-advanced-rag/rag-ingestion 保持一致，
+             学习后可直接迁移到生产模块 -->
         <poi.version>5.3.0</poi.version>
+        <!-- PDFBox：处理 PDF 的核心库版本。
+             选 2.0.31（2.x 末代稳定版）：网上学习资料多为 2.x API（PDDocument.load），
+             3.x 改为 Loader.loadPDF，API 变动较大，先学 2.x 再平滑迁移 -->
         <pdfbox.version>2.0.31</pdfbox.version>
     </properties>
 

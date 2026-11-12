@@ -1,9 +1,13 @@
+# 演示模块专用端口：8090 避开常用的 8080，方便与其他服务同时启动
 server:
   port: 8090
 
 spring:
   servlet:
     multipart:
-      # 允许上传较大的文档用于解析测试
+      # 上传大小限制：文档解析演示会传入生成的 xlsx/docx/pptx/pdf，
+      # 带图片的演示文件通常几百 KB 到几 MB，50MB 足够且能容忍大 PDF。
+      # 注意：max-request-size 是"整个请求"的上限（含表单其他字段），
+      # 必须不小于 max-file-size，否则传单文件也可能被拒
       max-file-size: 50MB
       max-request-size: 50MB
