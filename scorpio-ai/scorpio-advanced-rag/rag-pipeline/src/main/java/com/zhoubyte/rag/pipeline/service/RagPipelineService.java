@@ -168,38 +168,60 @@ public class RagPipelineService {
         trace.add("6.LLM重排", cost(start), "重排后保留 %d/%d 条，分数：%s"
                 .formatted(topChunks.size(), fused.size(), rerankScores(reranked)));
 
-        // ⑦ 上下文组装 + 溯源锚定
+        // ⑦ 父子展开（small-to-big）：子块只负责被召回，命中后取其父块作为生成上下文
         start = System.currentTimeMillis();
-        AssembledContext context = contextAssembler.assemble(topChunks);
-        trace.add("7.上下文组装", cost(start), "注入 %d 个带锚点 chunk，共 %d 字"
-                .formatted(topChunks.size(), context.contextText().length()));
+        List<DocumentChunk> contextChunks = topChunks;
+        if (properties.parentEnabled() && !topChunks.isEmpty()) {
+            List<String> parentIds = reranked.stream()
+                    .map(c -> chunkMap.get(c.chunkSeq()))
+                    .filter(Objects::nonNull)
+                    .map(DocumentChunk::parentChunkId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            if (!parentIds.isEmpty()) {
+                List<DocumentChunk> parents = fetchParents(parentIds);
+                if (!parents.isEmpty()) {
+                    contextChunks = parents;
+                }
+            }
+        }
+        trace.add("7.父子展开", cost(start), contextChunks == topChunks
+                ? "无父块引用，直接使用 %d 个子块".formatted(topChunks.size())
+                : "%d 个子块展开为 %d 个父块".formatted(topChunks.size(), contextChunks.size()));
 
-        // ⑧ 受约束生成：强制引用锚点、无依据必须明说
+        // ⑧ 上下文组装 + 溯源锚定
+        start = System.currentTimeMillis();
+        AssembledContext context = contextAssembler.assemble(contextChunks);
+        trace.add("8.上下文组装", cost(start), "注入 %d 个带锚点 chunk，共 %d 字"
+                .formatted(contextChunks.size(), context.contextText().length()));
+
+        // ⑨ 受约束生成：强制引用锚点、无依据必须明说
         start = System.currentTimeMillis();
         String answer = generationClient.prompt()
                 .system(GENERATION_SYSTEM)
                 .user("用户问题：%s\n\n【参考资料】\n%s".formatted(pre.cleanedQuery(), context.contextText()))
                 .call().content();
-        trace.add("8.受约束生成", cost(start), "生成长度 %d 字".formatted(answer == null ? 0 : answer.length()));
+        trace.add("9.受约束生成", cost(start), "生成长度 %d 字".formatted(answer == null ? 0 : answer.length()));
 
-        // ⑨ LLM 事实校验：答案必须全部能在 chunk 中找到依据
+        // ⑩ LLM 事实校验：答案必须全部能在 chunk 中找到依据
         if (properties.verifyEnabled()) {
             start = System.currentTimeMillis();
             AnswerVerifier.Verdict verdict = answerVerifier.verify(pre.cleanedQuery(), answer, context.contextText());
-            trace.add("9.LLM校验", cost(start), "grounded=%s%s"
+            trace.add("10.LLM校验", cost(start), "grounded=%s%s"
                     .formatted(verdict.grounded(), verdict.reason().isEmpty() ? "" : "，" + verdict.reason()));
             if (!verdict.grounded()) {
                 return new RagAnswer(rawQuery, REFUSED_ANSWER + "（校验未通过：" + verdict.reason() + "）",
                         List.of(), true, trace);
             }
         } else {
-            trace.add("9.LLM校验", 0, "已关闭(scorpio.rag.verify-enabled=false)");
+            trace.add("10.LLM校验", 0, "已关闭(scorpio.rag.verify-enabled=false)");
         }
 
-        // ⑩ 解析引用来源
+        // ⑪ 解析引用来源
         start = System.currentTimeMillis();
         List<Citation> citations = contextAssembler.extractCitations(answer, context.chunks());
-        trace.add("10.引用溯源", cost(start), "答案引用 %d 个来源".formatted(citations.size()));
+        trace.add("11.引用溯源", cost(start), "答案引用 %d 个来源".formatted(citations.size()));
 
         return new RagAnswer(rawQuery, answer, citations, false, trace);
     }
@@ -221,6 +243,28 @@ public class RagPipelineService {
             return map;
         } catch (IOException e) {
             throw new IllegalStateException("候选 chunk 拉取失败", e);
+        }
+    }
+
+    /**
+     * 按父块 chunkId（ES _id）拉取父块，保持与子块最佳排名一致的顺序。
+     */
+    private List<DocumentChunk> fetchParents(List<String> parentIds) {
+        try {
+            SearchResponse<DocumentChunk> response = elasticsearchClient.search(s -> s
+                            .index(properties.indexName())
+                            .query(q -> q.ids(i -> i.values(parentIds)))
+                            .size(parentIds.size()),
+                    DocumentChunk.class);
+            Map<String, DocumentChunk> byId = new HashMap<>();
+            response.hits().hits().forEach(hit -> {
+                if (hit.source() != null) {
+                    byId.put(hit.source().chunkId(), hit.source());
+                }
+            });
+            return parentIds.stream().map(byId::get).filter(Objects::nonNull).toList();
+        } catch (IOException e) {
+            throw new IllegalStateException("父块拉取失败", e);
         }
     }
 

@@ -36,6 +36,10 @@ scorpio:
     rerank-top-n: 5
     # LLM 重排相关性得分（0~10）低于该阈值的候选剔除
     rerank-threshold: 5.0
+    # small-to-big 父子分块：子块召回、父块进上下文
+    parent-enabled: true
+    # 父块目标长度（字符）
+    parent-size: 1200
     # 稠密向量召回通道开关（口语化问句多时开启）
     dense-enabled: true
     # LLM 事实校验层开关
@@ -44,6 +48,13 @@ scorpio:
     es:
       host: localhost
       port: 9200
+  ingestion:
+    # 复用 rag-ingestion 的结构感知分块器（RagIngestionProperties 读取）
+    chunk-size: 500
+    overlap: 50
+    max-table-chars: 6000
+    # 语义分块开关（开启后入库多一遍 embedding 计算）
+    semantic-chunking: false
 
 logging:
   level:

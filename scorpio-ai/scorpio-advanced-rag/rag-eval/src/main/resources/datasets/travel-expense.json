@@ -1,0 +1,37 @@
+[
+  {
+    "question": "普通员工去北京出差，住宿费每晚最多能报销多少？",
+    "expectedTitles": ["差旅费报销管理制度（2026 修订版）"],
+    "expectedKeywords": ["600 元", "住宿"],
+    "expectedFacts": ["600"],
+    "note": "城市分类与住宿标准：一线 600 元/晚"
+  },
+  {
+    "question": "部门总监在深圳出差住酒店，每晚可以报销多少钱？",
+    "expectedTitles": ["差旅费报销管理制度（2026 修订版）"],
+    "expectedKeywords": ["900 元", "部门总监"],
+    "expectedFacts": ["900"],
+    "note": "一线城市总监级 900 元/晚"
+  },
+  {
+    "question": "出差结束后多久之内必须提交报销单？",
+    "expectedTitles": ["差旅费报销管理制度（2026 修订版）"],
+    "expectedKeywords": ["15 个工作日", "OA"],
+    "expectedFacts": ["15 个工作日"],
+    "note": "报销时限：15 个工作日内 OA 提交"
+  },
+  {
+    "question": "单笔报销金额超过多少钱需要分管副总裁加签？",
+    "expectedTitles": ["差旅费报销管理制度（2026 修订版）"],
+    "expectedKeywords": ["2 万", "加签"],
+    "expectedFacts": ["2 万"],
+    "note": "单笔超 2 万元需加签"
+  },
+  {
+    "question": "去其他城市出差的餐补是每天多少钱？",
+    "expectedTitles": ["差旅费报销管理制度（2026 修订版）"],
+    "expectedKeywords": ["80 元", "餐补"],
+    "expectedFacts": ["80"],
+    "note": "补贴标准：其他城市餐补 80 元/天"
+  }
+]

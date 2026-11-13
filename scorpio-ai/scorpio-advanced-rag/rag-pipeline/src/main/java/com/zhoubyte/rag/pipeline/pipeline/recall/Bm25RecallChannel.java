@@ -52,6 +52,10 @@ public class Bm25RecallChannel implements RecallChannel {
                     .field("contentTok")
                     .query(tokenized)
                     .analyzer("whitespace")));
+            if (properties.parentEnabled()) {
+                // 排除 small-to-big 父块（旧文档无 blockType 字段，term 不命中，自动放行）
+                b.mustNot(mn -> mn.term(t -> t.field("blockType").value(DocumentChunk.BLOCK_TYPE_PARENT)));
+            }
             allowed.ifPresent(seqs -> b.filter(termsQuery(seqs)));
             return b;
         }));

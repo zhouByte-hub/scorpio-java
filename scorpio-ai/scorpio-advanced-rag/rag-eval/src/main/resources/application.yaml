@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: rag-eval
+  main:
+    web-application-type: none
+
+scorpio:
+  eval:
+    # 端到端评测调用的 rag-pipeline 地址（{base}/ask）
+    pipeline-base-url: http://localhost:8100/advanced-rag
+    # 被评测的索引
+    index-name: rag_chunks
+    es:
+      host: localhost
+      port: 9200
+    # 稠密召回通道的向量服务
+    ollama-base-url: http://localhost:11434
+    embedding-model: nomic-embed-text
+    # 评测集目录（classpath: 前缀），目录下所有 *.json 均会被加载
+    dataset-location: classpath:datasets/
+    # 评测模式：retrieval（仅检索层）/ e2e（仅端到端）/ all
+    mode: all
+    # Markdown 报告输出目录
+    output-dir: ./eval-reports
+    # 检索层指标计算的 K 值
+    top-ks: 5,10,20
+    # 每路召回通道取回的候选数 / RRF 融合常数（须与 pipeline 一致）
+    channel-top-k: 20
+    rrf-k: 60
+
+logging:
+  level:
+    com.zhoubyte.rag.eval: info

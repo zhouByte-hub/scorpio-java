@@ -18,6 +18,7 @@
         <module>rag-pipeline</module>
         <module>agent-observability</module>
         <module>rag-ingestion</module>
+        <module>rag-eval</module>
     </modules>
 
     <properties>

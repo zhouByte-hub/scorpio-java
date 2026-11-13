@@ -66,6 +66,10 @@ public class SparseRecallChannel implements RecallChannel {
         Query esQuery = Query.of(q -> q.bool(b -> {
             b.should(s -> s.terms(t -> t.field("sparse").terms(tv -> tv.value(termValues))));
             b.minimumShouldMatch("1");
+            if (properties.parentEnabled()) {
+                // 排除 small-to-big 父块（旧文档无 blockType 字段，term 不命中，自动放行）
+                b.mustNot(mn -> mn.term(t -> t.field("blockType").value(DocumentChunk.BLOCK_TYPE_PARENT)));
+            }
             allowed.ifPresent(seqs -> b.filter(Bm25RecallChannel.termsQuery(seqs)));
             return b;
         }));

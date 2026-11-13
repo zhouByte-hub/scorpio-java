@@ -1,0 +1,37 @@
+[
+  {
+    "question": "迟到 30 分钟以内每次扣多少钱？",
+    "expectedTitles": ["考勤与请假管理办法"],
+    "expectedKeywords": ["50 元", "迟到"],
+    "expectedFacts": ["50"],
+    "note": "迟到与早退：30 分钟内扣 50 元"
+  },
+  {
+    "question": "工作日的上班时间和下班时间分别是几点？",
+    "expectedTitles": ["考勤与请假管理办法"],
+    "expectedKeywords": ["9:30", "18:30"],
+    "expectedFacts": ["9:30", "18:30"],
+    "note": "标准工时：9:30 至 18:30"
+  },
+  {
+    "question": "入职满 10 年的员工每年有几天年假？",
+    "expectedTitles": ["考勤与请假管理办法"],
+    "expectedKeywords": ["10 天", "年假"],
+    "expectedFacts": ["10 天"],
+    "note": "假期标准：满 10 年 10 天年假"
+  },
+  {
+    "question": "女员工的产假有多少天？",
+    "expectedTitles": ["考勤与请假管理办法"],
+    "expectedKeywords": ["158 天", "产假"],
+    "expectedFacts": ["158"],
+    "note": "假期标准：产假 158 天"
+  },
+  {
+    "question": "请假超过 7 天需要谁审批？",
+    "expectedTitles": ["考勤与请假管理办法"],
+    "expectedKeywords": ["分管副总裁", "7 天"],
+    "expectedFacts": ["分管副总裁"],
+    "note": "审批权限：7 天以上分管副总裁审批"
+  }
+]

@@ -21,6 +21,13 @@
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
+        <!-- 复用 rag-ingestion 的结构感知分块器 / 语义分块 / 父块聚合器 -->
+        <dependency>
+            <groupId>com.zhoubyte</groupId>
+            <artifactId>rag-ingestion</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+
         <!-- Ollama 模型接入：qwen2.5 生成/校验/改写，nomic-embed-text 稠密向量 -->
         <dependency>
             <groupId>org.springframework.ai</groupId>

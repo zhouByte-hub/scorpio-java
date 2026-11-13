@@ -59,7 +59,17 @@ public class DenseRecallChannel implements RecallChannel {
                     .queryVector(queryVector)
                     .k(topK)
                     .numCandidates(Math.max(topK * 3, 100));
-            allowed.ifPresent(seqs -> knn.filter(Bm25RecallChannel.termsQuery(seqs)));
+            if (properties.parentEnabled()) {
+                // 排除 small-to-big 父块 + seq 白名单合并进 knn filter
+                // （旧文档无 blockType 字段，term 不命中，must_not 自动放行）
+                knn.filter(Query.of(qb -> qb.bool(b -> {
+                    b.mustNot(mn -> mn.term(t -> t.field("blockType").value(DocumentChunk.BLOCK_TYPE_PARENT)));
+                    allowed.ifPresent(seqs -> b.filter(Bm25RecallChannel.termsQuery(seqs)));
+                    return b;
+                })));
+            } else {
+                allowed.ifPresent(seqs -> knn.filter(Bm25RecallChannel.termsQuery(seqs)));
+            }
             return knn;
         }));
         try {
