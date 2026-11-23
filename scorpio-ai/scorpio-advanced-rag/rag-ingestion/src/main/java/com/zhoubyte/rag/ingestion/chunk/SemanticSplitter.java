@@ -72,6 +72,16 @@ public class SemanticSplitter {
         return sentences;
     }
 
+    /*
+        一篇文档被切成句子后，我们问每一对相邻的句子：“你们俩聊的是不是同一件事？”这个“是不是同一件事”就是 相似度 （0 到 1 之间的分数，越接近 1 表示越像在聊同一件事）。
+        现在的问题是： 分数低到多少，才算“换了话题” ？
+        用两个量来动态算出这个标准：
+            1. 均值(mean)：文档的句子有多连贯。
+            2. 标准差(σ)：每个句子离平均值平均差多少；越小全文相似度越平稳，越大相似度存在明显的主题跳跃
+
+        threshold = mean - (dropFactor * σ)
+        dropFactor: 波动降档系数，也就是容差，[σ-10 < σ < σ+10]
+     */
     private List<Integer> semanticCutPoints(List<String> sentences) {
         List<float[]> vectors = embedAll(sentences);
         List<Double> similarities = new ArrayList<>();
@@ -156,12 +166,24 @@ public class SemanticSplitter {
     private List<float[]> embedAll(List<String> sentences) {
         List<float[]> vectors = new ArrayList<>(sentences.size());
         for (int from = 0; from < sentences.size(); from += EMBED_BATCH) {
-            vectors.addAll(embeddingModel.embed(
-                    sentences.subList(from, Math.min(from + EMBED_BATCH, sentences.size()))));
+            vectors.addAll(embeddingModel.embed(sentences.subList(from, Math.min(from + EMBED_BATCH, sentences.size()))));
         }
         return vectors;
     }
 
+    /**
+     * 余弦相似度：两句向量方向的接近程度，只看夹角、与句子长短无关。
+     *
+     * <pre>
+     *                Σ (Ai × Bi)          分子：点积，逐维相乘再求和
+     * cos(θ) = ─────────────────────
+     *           √(Σ Ai²) × √(Σ Bi²)      分母：两个向量各自长度的乘积
+     * </pre>
+     *
+     * <p>取值范围 [-1, 1]：同方向（同话题）→ 1.0，垂直（无关）→ 0，
+     * 方向相反 → -1（embedding 各维非负时实际到不了）。全零向量（模型异常）
+     * 会导致除零得 NaN，此处防御性返回 1.0，宁可少切一刀也不污染阈值统计。</p>
+     */
     private double cosine(float[] a, float[] b) {
         double dot = 0;
         double normA = 0;

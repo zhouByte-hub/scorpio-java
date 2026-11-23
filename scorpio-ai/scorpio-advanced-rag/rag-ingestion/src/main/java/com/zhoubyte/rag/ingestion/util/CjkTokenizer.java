@@ -6,6 +6,9 @@ import java.util.Locale;
 
 /**
  * 轻量中文分词器（与 rag-pipeline 同源）：CJK 字符切 2-gram，拉丁字母/数字切整词。
+ * CJK 是 Chinese、Japanese、Korean （中日韩）三种语言的缩写，泛指这三门语言共用的表意文字——也就是“汉字”。
+ * 英文、法文、德文、俄文、阿拉伯文、印地文：表音文字（字母拼写，词与词之间有空格）
+ * 中文、日文（汉字混排）、韩文（汉字混排时）：表意/音节文字（没有空格）
  */
 public final class CjkTokenizer {
 
@@ -64,6 +67,7 @@ public final class CjkTokenizer {
 
     private static boolean isCjk(char c) {
         Character.UnicodeBlock block = Character.UnicodeBlock.of(c);
+        // 检查当前字符属于哪个 Unicode 区块，只要落在这 4 个“汉字专属区块”之一，就认定它是汉字 。
         return block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS
                 || block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_A
                 || block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS_EXTENSION_B

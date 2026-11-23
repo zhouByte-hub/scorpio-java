@@ -53,8 +53,10 @@ public class StructureAwareChunker {
      * 按全局配置分块。
      */
     public List<ChunkResult> chunk(ParsedDocument document) {
-        return chunk(document, new ChunkOptions(properties.chunkSize(), properties.overlap(),
-                properties.maxTableChars(), properties.semanticChunking()));
+        return chunk(
+                document,
+                new ChunkOptions(properties.chunkSize(), properties.overlap(), properties.maxTableChars(), properties.semanticChunking())
+        );
     }
 
     /**
@@ -72,6 +74,7 @@ public class StructureAwareChunker {
                     titleStack.pop();
                 }
                 titles.add(block.text());
+                // 标题级别和下标
                 titleStack.push(new int[]{block.level(), titles.size() - 1});
                 continue;
             }
@@ -88,8 +91,7 @@ public class StructureAwareChunker {
                         continue;
                     }
                     for (String piece : splitBlockText(text, options)) {
-                        results.add(new ChunkResult(sectionPrefix(sectionPath) + piece,
-                                BlockType.TEXT.name(), sectionPath, block.page(), position));
+                        results.add(new ChunkResult(sectionPrefix(sectionPath) + piece, BlockType.TEXT.name(), sectionPath, block.page(), position));
                     }
                 }
             }
@@ -206,12 +208,8 @@ public class StructureAwareChunker {
      * 字符滑动窗口：步长 = chunkSize - overlap，最后不足一步长时收尾。
      */
     private void slidingWindow(String text, int chunkSize, int overlap, List<String> pieces) {
-        int step = Math.max(chunkSize - overlap, 1);
-        for (int start = 0; start < text.length(); start += step) {
+        for (int start = 0; start < text.length(); start += Math.max(chunkSize - overlap, 1)) {
             pieces.add(text.substring(start, Math.min(start + chunkSize, text.length())));
-            if (start + chunkSize >= text.length()) {
-                break;
-            }
         }
     }
 

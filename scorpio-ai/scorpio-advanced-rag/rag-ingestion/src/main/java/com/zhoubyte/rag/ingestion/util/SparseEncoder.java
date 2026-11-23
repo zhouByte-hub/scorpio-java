@@ -35,7 +35,14 @@ public class SparseEncoder {
         long total = Math.max(totalDocs.get(), 1);
         Map<String, Double> sparse = new HashMap<>();
         for (Map.Entry<String, Integer> entry : termFrequency.entrySet()) {
+            // df = 包含这个词的 chunk 数
             long df = docFrequencies.getOrDefault(entry.getKey(), 0L);
+            /*
+                total = 全库 chunk 总数
+                (total + 1) / (df + 1) ： 全库里，这个有多“专属” 。出现在越少的 chunk 里，比值越大 → 越稀有 → 越有辨识度；
+                Math.log ：压缩数值范围，避免极稀有词的权重爆炸；
+                + 1.0 ： 保底 。如果一个词几乎每条 chunk 都有（df ≈ total），比值 ≈ 1，log ≈ 0，权重就趋近 0——+1 保证最烂俗的词也留有 1 的权重，
+             */
             double idf = Math.log((double) (total + 1) / (df + 1)) + 1.0;
             sparse.put(entry.getKey(), entry.getValue() * idf);
         }
