@@ -1,0 +1,18 @@
+server:
+  port: 18080
+
+spring:
+  servlet:
+    multipart:
+      # 单个分片/文件的大小上限（分片上传时这里限制的是"每个分片"的大小）
+      max-file-size: 20MB
+      # 单次请求的大小上限（ multipart 请求除了文件内容还包含表单字段）
+      max-request-size: 25MB
+
+file-transfer:
+  # 临时/存储根目录：chunks 子目录存放分片，files 子目录存放合并后的完整文件
+  base-dir: /Users/zhoubyte/project/tmp
+
+logging:
+  level:
+    com.zhoubyte.filetransfer: debug

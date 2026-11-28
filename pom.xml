@@ -17,6 +17,7 @@
         <module>scorpio-ai</module>
         <module>scorpio-mybatis-join</module>
         <module>scorpio-doc-learning</module>
+        <module>scorpio-file-transfer</module>
     </modules>
 
     <properties>

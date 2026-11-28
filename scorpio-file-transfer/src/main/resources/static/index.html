@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文件传输学习演示 - 分片上传 / 断点续传 / 分片下载 / 断点下载</title>
+    <!-- spark-md5：浏览器端计算文件/分片 MD5（bootcdn 主源，jsdelivr 备源） -->
+    <script src="https://cdn.bootcdn.net/ajax/libs/spark-md5/3.0.2/spark-md5.min.js"></script>
+    <script>
+        window.SparkMD5 || document.write(
+            '<script src="https://cdn.jsdelivr.net/npm/spark-md5@3.0.2/spark-md5.min.js"><\/script>');
+    </script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+            background: #f0f2f5; color: #1f2329; min-height: 100vh; padding: 24px;
+        }
+        .container { max-width: 900px; margin: 0 auto; }
+        h1 { font-size: 22px; margin-bottom: 6px; }
+        .subtitle { color: #646a73; font-size: 13px; margin-bottom: 20px; }
+        /* Tab 导航 */
+        .tabs { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+        .tab-btn {
+            padding: 10px 18px; border: 1px solid #d0d3d6; background: #fff;
+            border-radius: 8px; cursor: pointer; font-size: 14px; color: #41464c;
+        }
+        .tab-btn.active { background: #3370ff; border-color: #3370ff; color: #fff; }
+        /* 面板卡片 */
+        .panel { display: none; background: #fff; border-radius: 10px; padding: 24px;
+                 box-shadow: 0 1px 4px rgba(31, 35, 41, .08); }
+        .panel.active { display: block; }
+        .panel h2 { font-size: 16px; margin-bottom: 4px; }
+        .panel .desc { font-size: 13px; color: #646a73; margin-bottom: 16px; line-height: 1.7; }
+        .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+        input[type="file"] { font-size: 13px; }
+        button {
+            padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer;
+            font-size: 13px; background: #3370ff; color: #fff;
+        }
+        button:disabled { background: #bbbfc4; cursor: not-allowed; }
+        button.gray { background: #646a73; }
+        button.green { background: #14b85c; }
+        button:active { opacity: .85; }
+        /* 进度条 */
+        .progress-wrap { background: #e5e6eb; border-radius: 6px; height: 10px; overflow: hidden; margin: 10px 0; }
+        .progress-bar { height: 100%; width: 0; background: linear-gradient(90deg, #3370ff, #14b85c);
+                        transition: width .15s; border-radius: 6px; }
+        .progress-text { font-size: 13px; color: #41464c; }
+        .msg { font-size: 13px; line-height: 1.8; margin-top: 10px; padding: 10px 12px;
+               border-radius: 6px; background: #f5f6f7; white-space: pre-wrap; word-break: break-all; }
+        .msg.ok { background: #e8f7ee; color: #0d7c3e; }
+        .msg.warn { background: #fff7e6; color: #ad6800; }
+        .msg.err { background: #fdecec; color: #bc2f2f; }
+        /* 文件列表 */
+        table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+        th, td { border: 1px solid #e5e6eb; padding: 8px 12px; text-align: left; }
+        th { background: #f5f6f7; }
+        .steps { font-size: 12px; color: #8f959e; margin-top: 14px; line-height: 1.8; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>文件传输学习演示</h1>
+    <div class="subtitle">
+        SpringBoot 3 步走：前端切片 → 逐片/区间传输 → 合并或拼装。
+        上传分片大小 5MB（并发 3），下载分片大小 1MB。
+    </div>
+
+    <div class="tabs">
+        <button class="tab-btn active" data-tab="tab1">分片上传</button>
+        <button class="tab-btn" data-tab="tab2">断点续传</button>
+        <button class="tab-btn" data-tab="tab3">分片下载</button>
+        <button class="tab-btn" data-tab="tab4">断点下载</button>
+    </div>
+
+    <!-- ============ Tab 1 分片上传 ============ -->
+    <div class="panel active" id="tab1">
+        <h2>分片上传</h2>
+        <div class="desc">
+            大文件用 file.slice() 切成 5MB 分片，并发 3 片逐片 POST，全部到齐后服务端按序合并。
+            支持"暂停/继续"（继续时会自动跳过已上传的分片）。
+        </div>
+        <div class="row">
+            <input type="file" id="file1">
+            <button id="btn1-start">开始上传</button>
+            <button id="btn1-pause" disabled>暂停</button>
+            <button id="btn1-resume" disabled>继续</button>
+        </div>
+        <div class="progress-wrap"><div class="progress-bar" id="bar1"></div></div>
+        <div class="progress-text" id="text1">等待选择文件</div>
+        <div class="msg" id="msg1"></div>
+        <div class="steps">
+            流程：① 计算文件 MD5 → ② POST /api/upload/init 拿到 uploadId →
+            ③ 逐片 POST /api/upload/chunk（带分片 MD5 校验）→ ④ POST /api/upload/merge 合并 + 整体校验
+        </div>
+    </div>
+
+    <!-- ============ Tab 2 断点续传 ============ -->
+    <div class="panel" id="tab2">
+        <h2>断点续传</h2>
+        <div class="desc">
+            uploadId 由「文件 MD5 + 文件名 + 大小」决定，同一文件永远得到同一个 ID。
+            上传中断后（可刷新页面、甚至关掉浏览器），重新选择同一文件点击"续传"，
+            服务端 init 接口会返回已上传分片列表，前端只补传缺失部分。
+        </div>
+        <div class="row">
+            <input type="file" id="file2">
+            <button id="btn2-start">续传上传</button>
+            <button id="btn2-pause" disabled>暂停</button>
+            <button id="btn2-resume" disabled>继续</button>
+        </div>
+        <div class="progress-wrap"><div class="progress-bar" id="bar2"></div></div>
+        <div class="progress-text" id="text2">等待选择文件</div>
+        <div class="msg" id="msg2"></div>
+        <div class="steps">
+            验证方法：在"分片上传"页传一个大文件，传到一半点"暂停"，回到本页选择同一文件点"续传上传"，
+            即可看到已传分片被跳过。也可以刷新页面后再来续传。
+        </div>
+    </div>
+
+    <!-- ============ Tab 3 分片下载 ============ -->
+    <div class="panel" id="tab3">
+        <h2>分片下载</h2>
+        <div class="desc">
+            前端按 1MB 一块主动携带 Range: bytes=start-end 请求头逐块请求，
+            服务端返回 206 Partial Content，全部块下载完后用 Blob 拼装并触发保存。
+        </div>
+        <div class="row"><button id="btn3-refresh" class="gray">刷新文件列表</button></div>
+        <table id="table3"><thead><tr><th>文件名</th><th>大小</th><th>操作</th></tr></thead><tbody></tbody></table>
+        <div class="progress-wrap"><div class="progress-bar" id="bar3"></div></div>
+        <div class="progress-text" id="text3">等待下载</div>
+        <div class="msg" id="msg3"></div>
+        <div class="steps">
+            每个 Range 请求都能在服务端日志（com.zhoubyte.filetransfer）里看到对应的区间记录。
+        </div>
+    </div>
+
+    <!-- ============ Tab 4 断点下载 ============ -->
+    <div class="panel" id="tab4">
+        <h2>断点下载</h2>
+        <div class="desc">
+            记录"已下载到的字节偏移量"，暂停后从 Range: bytes=偏移- 继续请求。
+            偏移量同时写入 localStorage，刷新页面后可查看断点位置。
+            （浏览器安全模型限制跨会话直接续写本地文件，本页演示同一会话内的 暂停 → 继续）
+        </div>
+        <div class="row"><button id="btn4-refresh" class="gray">刷新文件列表</button></div>
+        <table id="table4"><thead><tr><th>文件名</th><th>大小</th><th>操作</th></tr></thead><tbody></tbody></table>
+        <div class="progress-wrap"><div class="progress-bar" id="bar4"></div></div>
+        <div class="progress-text" id="text4">等待下载</div>
+        <div class="msg" id="msg4"></div>
+        <div class="steps">
+            操作：点"开始下载" → 传一部分后点"暂停" → 点"继续下载"，观察服务端日志中 Range 起点从断点开始。
+        </div>
+    </div>
+</div>
+
+<script>
+/* ==================== 全局配置 ==================== */
+const UPLOAD_CHUNK_SIZE = 5 * 1024 * 1024;   // 上传分片：5MB
+const DOWNLOAD_CHUNK_SIZE = 1024 * 1024;     // 下载分片：1MB
+const UPLOAD_CONCURRENCY = 3;                // 上传并发数
+
+/* ==================== Tab 切换 ==================== */
+document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab).classList.add('active');
+        if (btn.dataset.tab === 'tab3') loadFileList('table3');
+        if (btn.dataset.tab === 'tab4') loadFileList('table4');
+    });
+});
+
+/* ==================== 通用工具 ==================== */
+
+/** 将字节数格式化为可读文本 */
+function fmtSize(bytes) {
+    if (bytes >= 1024 * 1024 * 1024) return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(2) + ' MB';
+    if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return bytes + ' B';
+}
+
+/** 更新进度条（0~100） */
+function setProgress(barId, textId, percent, text) {
+    document.getElementById(barId).style.width = percent.toFixed(1) + '%';
+    document.getElementById(textId).textContent = text;
+}
+
+/** 在指定 msg 区域打印一条消息，返回可追加的日志对象 */
+function makeLogger(msgId) {
+    const el = document.getElementById(msgId);
+    return {
+        log(line) { el.textContent += (el.textContent ? '\n' : '') + line; el.className = 'msg'; },
+        ok(line)  { this.log(line); el.className = 'msg ok'; },
+        warn(line){ this.log(line); el.className = 'msg warn'; },
+        err(line) { this.log(line); el.className = 'msg err'; },
+        clear()   { el.textContent = ''; el.className = 'msg'; }
+    };
+}
+
+/**
+ * 计算整个文件的 MD5（分块读取，避免大文件一次性读爆内存）。
+ * 注意：主线程计算会阻塞 UI，生产环境建议放到 Web Worker 中执行。
+ */
+async function computeFileMd5(file, onProgress) {
+    const spark = new SparkMD5.ArrayBuffer();
+    for (let offset = 0; offset < file.size; offset += UPLOAD_CHUNK_SIZE) {
+        const buf = await file.slice(offset, offset + UPLOAD_CHUNK_SIZE).arrayBuffer();
+        spark.append(buf);
+        if (onProgress) onProgress(offset + buf.byteLength);
+    }
+    return spark.end();
+}
+
+/* ==================== 上传引擎（Tab1/Tab2 共用） ==================== */
+const uploadStates = { tab1: null, tab2: null };
+
+/**
+ * 创建一个上传任务状态对象。
+ * uploaded 用 Set 保存"已成功上传的分片编号"，暂停/继续时据此跳过。
+ */
+function newUploadState(tabId, file, fileMd5, uploadId, totalChunks, initUploaded) {
+    return {
+        tabId, file, fileMd5, uploadId, totalChunks,
+        uploaded: new Set(initUploaded),
+        paused: false,
+        running: false
+    };
+}
+
+/** 核心上传流程：init → 补传缺失分片（并发 3）→ merge */
+async function startUpload(tabId, file, log) {
+    const st = uploadStates[tabId];
+    st.running = true;
+    st.paused = false;
+
+    // ① init：服务端返回 uploadId + 已上传分片列表（断点续传的关键）
+    const totalChunks = Math.ceil(file.size / UPLOAD_CHUNK_SIZE);
+    log.log('正在初始化上传任务...');
+    const initResp = await postJson('/api/upload/init', {
+        fileName: file.name,
+        fileSize: file.size,
+        totalChunks,
+        chunkSize: UPLOAD_CHUNK_SIZE,
+        fileMd5: st.fileMd5
+    });
+    if (!initResp.success) { log.err('init 失败: ' + initResp.message); st.running = false; return; }
+
+    st.uploadId = initResp.data.uploadId;
+    initResp.data.uploadedChunks.forEach(i => st.uploaded.add(i));
+    log.log('uploadId = ' + st.uploadId);
+
+    if (initResp.data.merged) {
+        setProgress('bar' + tabId.slice(-1), 'text' + tabId.slice(-1), 100, '文件此前已完整上传（秒传完成）');
+        log.ok('该文件已存在，秒传完成，无需上传任何分片');
+        st.running = false;
+        return;
+    }
+    if (st.uploaded.size > 0) {
+        log.warn('检测到 ' + st.uploaded.size + '/' + totalChunks + ' 个分片已存在（断点续传），本次跳过这些分片');
+    }
+
+    // ② 补传缺失分片（并发 3）
+    await uploadMissingChunks(st, log);
+    if (st.paused) { st.running = false; return; }   // 暂停时直接返回，不合并
+
+    // ③ 全部到齐 → 合并
+    log.log('全部分片上传完成，正在合并...');
+    const mergeResp = await postJson('/api/upload/merge/' + st.uploadId, {});
+    if (!mergeResp.success) { log.err('合并失败: ' + mergeResp.message); st.running = false; return; }
+    setProgress('bar' + tabId.slice(-1), 'text' + tabId.slice(-1), 100, '合并完成');
+    log.ok('合并成功，服务端 MD5 校验通过 ✓ 文件名: ' + mergeResp.data);
+    st.running = false;
+    saveUploadRecord(st);
+}
+
+/** 并发补传缺失分片：3 个"工人"从待传队列里抢任务，暂停标志位让工人提前收工 */
+async function uploadMissingChunks(st, log) {
+    const pending = [];
+    for (let i = 0; i < st.totalChunks; i++) {
+        if (!st.uploaded.has(i)) pending.push(i);
+    }
+    let cursor = 0;
+    const doneBefore = st.uploaded.size;
+
+    const worker = async () => {
+        while (!st.paused) {
+            const idx = cursor++;
+            if (idx >= pending.length) return;
+            const chunkIndex = pending[idx];
+            await uploadOneChunk(st, chunkIndex, log);
+        }
+    };
+    await Promise.all(Array.from({ length: UPLOAD_CONCURRENCY }, worker));
+    if (!st.paused) {
+        const done = st.uploaded.size - doneBefore;
+        log.log('本轮上传完成，共上传 ' + done + ' 个分片，累计 ' + st.uploaded.size + '/' + st.totalChunks);
+    }
+}
+
+/** 上传单个分片：slice 切片 → 计算分片 MD5 → FormData 提交 */
+async function uploadOneChunk(st, chunkIndex, log) {
+    const start = chunkIndex * UPLOAD_CHUNK_SIZE;
+    const blob = st.file.slice(start, Math.min(start + UPLOAD_CHUNK_SIZE, st.file.size));
+    const buf = await blob.arrayBuffer();
+    const chunkMd5 = new SparkMD5.ArrayBuffer().append(buf).end();
+
+    const form = new FormData();
+    form.append('uploadId', st.uploadId);
+    form.append('chunkIndex', chunkIndex);
+    form.append('chunkMd5', chunkMd5);
+    form.append('file', blob);
+
+    const resp = await fetch('/api/upload/chunk', { method: 'POST', body: form });
+    const data = await resp.json();
+    if (!data.success) {
+        log.err('分片 ' + chunkIndex + ' 上传失败: ' + data.message);
+        throw new Error(data.message);   // 失败立刻终止本轮，避免带着坏分片合并
+    }
+    st.uploaded.add(chunkIndex);
+    const percent = (st.uploaded.size / st.totalChunks) * 100;
+    const tabNum = st.tabId.slice(-1);
+    setProgress('bar' + tabNum, 'text' + tabNum, percent,
+        `分片 ${st.uploaded.size}/${st.totalChunks}（${fmtSize(st.uploaded.size * UPLOAD_CHUNK_SIZE)}）`);
+}
+
+/** 任务完成后把指纹记录到 localStorage（断点续传页用来说明任务上下文） */
+function saveUploadRecord(st) {
+    localStorage.setItem('ft_upload_' + st.fileMd5,
+        JSON.stringify({ fileName: st.file.name, fileSize: st.file.size, time: Date.now() }));
+}
+
+/* ---------- Tab1：分片上传 ---------- */
+document.getElementById('btn1-start').addEventListener('click', async () => {
+    const file = document.getElementById('file1').files[0];
+    const log = makeLogger('msg1');
+    if (!file) { log.err('请先选择文件'); return; }
+    log.clear();
+    log.log('文件: ' + file.name + '（' + fmtSize(file.size) + '），共 ' +
+        Math.ceil(file.size / UPLOAD_CHUNK_SIZE) + ' 片');
+    log.log('正在计算文件 MD5（大文件可能较慢，生产环境建议放 Web Worker）...');
+    const fileMd5 = await computeFileMd5(file, off =>
+        setProgress('bar1', 'text1', off / file.size * 50, '计算 MD5 中...'));
+    setProgress('bar1', 'text1', 50, 'MD5 计算完成，开始上传');
+    log.log('文件 MD5 = ' + fileMd5);
+    uploadStates.tab1 = { fileMd5, totalChunks: Math.ceil(file.size / UPLOAD_CHUNK_SIZE) };
+    uploadStates.tab1 = Object.assign(uploadStates.tab1, {
+        file, uploaded: new Set(), paused: false, running: false, tabId: 'tab1'
+    });
+    document.getElementById('btn1-pause').disabled = false;
+    document.getElementById('btn1-resume').disabled = true;
+    try { await startUpload('tab1', file, log); }
+    catch (e) { log.err('上传异常: ' + e.message); }
+});
+document.getElementById('btn1-pause').addEventListener('click', () => {
+    const st = uploadStates.tab1;
+    if (st) st.paused = true;
+    makeLogger('msg1').warn('已请求暂停，正在等待在途分片完成...');
+});
+document.getElementById('btn1-resume').addEventListener('click', async () => {
+    const st = uploadStates.tab1;
+    if (!st) return;
+    const log = makeLogger('msg1');
+    document.getElementById('btn1-pause').disabled = false;
+    document.getElementById('btn1-resume').disabled = true;
+    await uploadMissingChunks(st, log);
+    if (st.paused) return;
+    log.log('全部分片上传完成，正在合并...');
+    const mergeResp = await postJson('/api/upload/merge/' + st.uploadId, {});
+    if (!mergeResp.success) { log.err('合并失败: ' + mergeResp.message); return; }
+    log.ok('合并成功 ✓');
+});
+
+/* ---------- Tab2：断点续传 ---------- */
+document.getElementById('btn2-start').addEventListener('click', async () => {
+    const file = document.getElementById('file2').files[0];
+    const log = makeLogger('msg2');
+    if (!file) { log.err('请先选择文件'); return; }
+    log.clear();
+    log.log('文件: ' + file.name + '（' + fmtSize(file.size) + '）');
+    log.log('正在计算文件 MD5...');
+    const fileMd5 = await computeFileMd5(file, off =>
+        setProgress('bar2', 'text2', off / file.size * 50, '计算 MD5 中...'));
+    setProgress('bar2', 'text2', 50, 'MD5 计算完成，开始续传');
+
+    const totalChunks = Math.ceil(file.size / UPLOAD_CHUNK_SIZE);
+    uploadStates.tab2 = newUploadState('tab2', file, fileMd5, null, totalChunks, []);
+    const prev = localStorage.getItem('ft_upload_' + fileMd5);
+    if (prev) {
+        const rec = JSON.parse(prev);
+        log.warn('找到历史任务记录: ' + rec.fileName + '（' + fmtSize(rec.fileSize) + '），将向服务端确认断点');
+    }
+    document.getElementById('btn2-pause').disabled = false;
+    try { await startUpload('tab2', file, log); }
+    catch (e) { log.err('续传异常: ' + e.message); }
+});
+document.getElementById('btn2-pause').addEventListener('click', () => {
+    const st = uploadStates.tab2;
+    if (st) st.paused = true;
+    makeLogger('msg2').warn('已暂停。可以刷新页面后重新选择同一文件续传，断点由服务端分片文件天然保留');
+});
+document.getElementById('btn2-resume').addEventListener('click', () => {
+    document.getElementById('btn2-start').click();
+});
+
+/* ==================== 下载引擎（Tab3/Tab4 共用） ==================== */
+
+/** 渲染文件列表表格（tab3/tab4 两处复用） */
+async function loadFileList(tableId) {
+    const tbody = document.getElementById(tableId).querySelector('tbody');
+    tbody.innerHTML = '<tr><td colspan="3">加载中...</td></tr>';
+    const resp = await getJson('/api/download/list');
+    if (!resp.success) { tbody.innerHTML = '<tr><td colspan="3">' + resp.message + '</td></tr>'; return; }
+    if (resp.data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3">暂无文件，请先在"分片上传"页上传一个文件</td></tr>';
+        return;
+    }
+    tbody.innerHTML = '';
+    resp.data.forEach(f => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td>' + f.name + '</td><td>' + fmtSize(f.size) + '</td>';
+        const td = document.createElement('td');
+        const btn = document.createElement('button');
+        btn.textContent = tableId === 'table3' ? '分片下载' : '开始下载';
+        btn.addEventListener('click', () => tableId === 'table3'
+            ? startChunkDownload(f.name, f.size)
+            : startResumeDownload(f.name, f.size));
+        td.appendChild(btn);
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+    });
+}
+document.getElementById('btn3-refresh').addEventListener('click', () => loadFileList('table3'));
+document.getElementById('btn4-refresh').addEventListener('click', () => loadFileList('table4'));
+
+/* ---------- Tab3：分片下载 ---------- */
+
+/**
+ * 分片下载：按 1MB 一块循环发 Range 请求，块全部到手后拼 Blob 触发保存。
+ * 内存中保存所有块的 ArrayBuffer，最后统一拼装。
+ */
+async function startChunkDownload(fileName, size) {
+    const log = makeLogger('msg3');
+    log.clear();
+    log.log('开始分片下载: ' + fileName + '（' + fmtSize(size) + '），分片大小 ' + fmtSize(DOWNLOAD_CHUNK_SIZE));
+    const parts = [];
+    let offset = 0;
+    while (offset < size) {
+        const end = Math.min(offset + DOWNLOAD_CHUNK_SIZE, size) - 1;
+        const resp = await fetch('/api/download/' + encodeURIComponent(fileName),
+            { headers: { Range: 'bytes=' + offset + '-' + end } });
+        if (resp.status === 206) {
+            const buf = await resp.arrayBuffer();
+            parts.push(buf);
+            offset += buf.byteLength;
+            setProgress('bar3', 'text3', offset / size * 100,
+                '分片下载中 ' + fmtSize(offset) + '/' + fmtSize(size) +
+                '（已完成 ' + parts.length + ' 个 Range 请求）');
+        } else {
+            // 服务端不支持 Range（返回 200 全量），兜底直接全收
+            log.warn('服务端未返回 206，按全量下载处理');
+            const buf = await resp.arrayBuffer();
+            parts.push(buf);
+            offset = size;
+        }
+    }
+    saveBlob(fileName, parts);
+    log.ok('分片下载完成，共 ' + parts.length + ' 个分片，文件已保存 ✓');
+}
+
+/* ---------- Tab4：断点下载 ---------- */
+
+/** 断点下载状态：offset 是"断点"，parts 保留已下载内容以便继续拼装 */
+const resumeStates = {};
+
+function startResumeDownload(fileName, size) {
+    const log = makeLogger('msg4');
+    const key = 'ft_dl_' + fileName;
+    const saved = parseInt(localStorage.getItem(key) || '0', 10);
+    if (saved > 0 && saved < size) {
+        log.warn('发现历史断点: ' + fmtSize(saved) + '（localStorage），但跨会话无法续写内存数据，本次重新下载');
+    }
+
+    const st = {
+        fileName, size,
+        offset: 0,        // 断点：已下载到的字节位置
+        parts: [],        // 已下载的字节块
+        paused: false,
+        running: false
+    };
+    resumeStates[fileName] = st;
+
+    // 在操作列追加"暂停 / 继续"按钮
+    const tbody = document.getElementById('table4').querySelector('tbody');
+    const targetRow = Array.from(tbody.rows).find(r => r.cells[0].textContent === fileName);
+    if (targetRow && targetRow.cells[2].children.length < 3) {
+        const pauseBtn = document.createElement('button');
+        pauseBtn.textContent = '暂停';
+        pauseBtn.className = 'gray';
+        pauseBtn.style.marginLeft = '6px';
+        pauseBtn.addEventListener('click', () => {
+            st.paused = true;
+            localStorage.setItem(key, String(st.offset));
+            log.warn('已暂停，断点位置 ' + fmtSize(st.offset) +
+                '（已写入 localStorage）。点"继续下载"从断点继续，观察服务端日志的 Range 起点');
+        });
+        const resumeBtn = document.createElement('button');
+        resumeBtn.textContent = '继续下载';
+        resumeBtn.className = 'green';
+        resumeBtn.style.marginLeft = '6px';
+        resumeBtn.addEventListener('click', () => continueResumeDownload(st, log));
+        targetRow.cells[2].appendChild(pauseBtn);
+        targetRow.cells[2].appendChild(resumeBtn);
+    }
+
+    log.clear();
+    log.log('开始断点下载: ' + fileName + '，从字节 0 开始');
+    st.running = true;
+    st.paused = false;
+    downloadLoop(st, log);
+}
+
+/** 从断点继续：offset 未变、parts 保留，直接进入下载循环 */
+function continueResumeDownload(st, log) {
+    if (st.running) { log.warn('下载仍在进行中'); return; }
+    if (st.offset >= st.size) { log.ok('文件已下载完成'); return; }
+    st.paused = false;
+    st.running = true;
+    log.log('从断点 ' + fmtSize(st.offset) + ' 处继续下载（Range: bytes=' + st.offset + '-）');
+    downloadLoop(st, log);
+}
+
+/** 断点下载主循环：每下载一块就更新断点偏移量 */
+async function downloadLoop(st, log) {
+    while (!st.paused && st.offset < st.size) {
+        const end = Math.min(st.offset + DOWNLOAD_CHUNK_SIZE, st.size) - 1;
+        const resp = await fetch('/api/download/' + encodeURIComponent(st.fileName),
+            { headers: { Range: 'bytes=' + st.offset + '-' + end } });
+        if (resp.status !== 206) {
+            log.err('服务器未按预期返回 206（status=' + resp.status + '），终止');
+            st.running = false;
+            return;
+        }
+        const buf = await resp.arrayBuffer();
+        st.parts.push(buf);
+        st.offset += buf.byteLength;
+        localStorage.setItem('ft_dl_' + st.fileName, String(st.offset));
+        setProgress('bar4', 'text4', st.offset / st.size * 100,
+            '断点下载中 ' + fmtSize(st.offset) + '/' + fmtSize(st.size) +
+            '，当前断点: bytes=' + st.offset);
+    }
+    if (st.offset >= st.size) {
+        saveBlob(st.fileName, st.parts);
+        localStorage.removeItem('ft_dl_' + st.fileName);
+        log.ok('下载完成，共 ' + st.parts.length + ' 个区间，文件已保存 ✓');
+    }
+    st.running = false;
+}
+
+/** 用多个字节块拼成 Blob 并触发浏览器保存 */
+function saveBlob(fileName, parts) {
+    const url = URL.createObjectURL(new Blob(parts));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+/* ==================== 请求封装 ==================== */
+
+async function postJson(url, body) {
+    const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+    return resp.json();
+}
+
+async function getJson(url) {
+    const resp = await fetch(url);
+    return resp.json();
+}
+</script>
+</body>
+</html>
